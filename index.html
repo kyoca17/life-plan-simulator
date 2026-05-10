@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>不動産ライフプランシミュレーター</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.15.0/Recharts.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#111827;color:#f1f5f9;font-family:'DM Sans','Noto Sans JP',sans-serif;overflow-x:hidden}
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+input[type=range]{-webkit-appearance:none;background:#2d3d56;border-radius:3px;outline:none;cursor:pointer;height:3px;width:100%}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#0d9488;border:2px solid #1a2332}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#2d3d56;border-radius:3px}
+button{cursor:pointer;font-family:inherit;transition:all 0.2s}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useMemo}=React;
+const {AreaChart,Area,BarChart,Bar,LineChart,Line,PieChart,Pie,Cell,XAxis,YAxis,CartesianGrid,Tooltip,Legend,ResponsiveContainer}=Recharts;
+
+const C={bg:"#111827",bgPanel:"#1e2a3a",bgCard:"#1a2332",bgInput:"#0f1722",border:"#2d3d56",teal:"#0d9488",tealLight:"#2dd4bf",tealBright:"#5eead4",gold:"#f59e0b",goldLight:"#fbbf24",red:"#ef4444",redLight:"#f87171",indigo:"#6366f1",indigoLight:"#818cf8",pink:"#ec4899",white:"#f1f5f9",text1:"#f1f5f9",text2:"#94a3b8",text3:"#64748b"};
+
+const fmt=v=>{if(v>=10000)return`${(v/10000).toFixed(1)}億`;return`${v.toLocaleString()}万`};
+const fmtS=v=>{if(v>=10000)return`${(v/10000).toFixed(1)}億`;if(v>=1000)return`${(v/1000).toFixed(1)}千万`;return`${v}万`};
+
+function sim(inc,age,price,dp,rate,yrs,appr){
+  const loan=price-dp,mr=rate/100/12,tm=yrs*12;
+  const mp=loan>0&&mr>0?(loan*mr*Math.pow(1+mr,tm))/(Math.pow(1+mr,tm)-1):loan/tm;
+  const ap=mp*12,ratio=inc>0?(ap/inc)*100:0,totalPay=mp*tm,totalInt=totalPay-loan;
+  const tl=[];let rem=loan,pv=price;
+  for(let y=0;y<=35;y++){
+    const ca=age+y,intP=rem*(rate/100),priP=Math.min(ap-intP,rem);
+    if(y>0){rem=Math.max(0,rem-priP);pv*=(1+appr/100)}
+    tl.push({year:y,age:ca,label:`${ca}歳`,propertyValue:Math.round(pv),remainingLoan:Math.round(rem),equity:Math.round(pv-rem)});
+  }
+  return{mp:Math.round(mp),ap:Math.round(ap),ratio,tl,loan,totalInterest:Math.round(totalInt),totalPay:Math.round(totalPay),maxPrice:Math.round(inc*7),minPrice:Math.round(inc*4)};
+}
+
+const Gauge=({value,max,label,color,size=96})=>{
+  const pct=Math.min(value/max,1),t=8,r=(size-t)/2,circ=Math.PI*r;
+  return(
+    <div style={{position:"relative",width:size,height:size/2+12,display:"flex",flexDirection:"column",alignItems:"center"}}>
+      <svg width={size} height={size/2+4} viewBox={`0 0 ${size} ${size/2+4}`}>
+        <path d={`M ${t/2} ${size/2} A ${r} ${r} 0 0 1 ${size-t/2} ${size/2}`} fill="none" stroke={C.border} strokeWidth={t} strokeLinecap="round"/>
+        <path d={`M ${t/2} ${size/2} A ${r} ${r} 0 0 1 ${size-t/2} ${size/2}`} fill="none" stroke={color} strokeWidth={t} strokeLinecap="round" strokeDasharray={`${circ*pct} ${circ}`} style={{transition:"stroke-dasharray 0.8s ease"}}/>
+      </svg>
+      <div style={{position:"absolute",bottom:12,textAlign:"center"}}>
+        <div style={{fontSize:size*0.2,fontWeight:700,color:C.text1}}>{value.toFixed(1)}%</div>
+      </div>
+      <div style={{fontSize:10,color:C.text3,marginTop:-2}}>{label}</div>
+    </div>
+  );
+};
+
+const KPI=({icon,label,value,sub,trend,color,delay=0})=>(
+  <div style={{background:C.bgCard,borderRadius:10,padding:"14px 16px",border:`1px solid ${C.border}`,flex:1,minWidth:140,position:"relative",overflow:"hidden",animation:`fadeUp 0.5s ease ${delay}s both`}}>
+    <div style={{position:"absolute",top:0,left:0,right:0,height:3,background:color||C.teal}}/>
+    <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8}}>
+      <span style={{fontSize:14}}>{icon}</span>
+      <span style={{fontSize:10,color:C.text3,letterSpacing:0.8,textTransform:"uppercase"}}>{label}</span>
+    </div>
+    <div style={{fontSize:22,fontWeight:700,color:C.text1,lineHeight:1.1}}>{value}</div>
+    {sub&&<div style={{fontSize:10,color:C.text3,marginTop:5}}>{sub}</div>}
+    {trend!==undefined&&<div style={{marginTop:6,fontSize:11,fontWeight:600,color:trend>=0?C.tealLight:C.redLight,display:"flex",alignItems:"center",gap:3}}><span style={{fontSize:8}}>{trend>=0?"▲":"▼"}</span>{Math.abs(trend).toFixed(1)}% vs 購入時</div>}
+  </div>
+);
+
+const Sld=({label,value,onChange,min,max,step,format,unit})=>(
+  <div style={{marginBottom:13}}>
+    <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+      <span style={{fontSize:11,color:C.text3}}>{label}</span>
+      <span style={{fontSize:12,fontWeight:600,color:C.tealBright}}>{format?format(value):value}{unit||""}</span>
+    </div>
+    <input type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(Number(e.target.value))}/>
+  </div>
+);
+
+const TT=({active,payload,label})=>{
+  if(!active||!payload?.length)return null;
+  return(<div style={{background:"rgba(10,19,32,0.95)",border:`1px solid ${C.border}`,borderRadius:8,padding:"10px 14px"}}>
+    <div style={{fontSize:11,color:C.goldLight,fontWeight:600,marginBottom:5}}>{label}</div>
+    {payload.map((p,i)=><div key={i} style={{fontSize:10,color:C.text2,marginBottom:2,display:"flex",alignItems:"center",gap:5}}>
+      <span style={{width:7,height:7,borderRadius:"50%",background:p.color,display:"inline-block"}}/>{p.name}: {fmt(p.value)}
+    </div>)}
+  </div>);
+};
+
+const Donut=({data,size=100,inner=28,outer=42})=>(
+  <ResponsiveContainer width={size} height={size}>
+    <PieChart><Pie data={data} dataKey="value" cx="50%" cy="50%" innerRadius={inner} outerRadius={outer} strokeWidth={0} startAngle={90} endAngle={-270}>
+      {data.map((d,i)=><Cell key={i} fill={d.color}/>)}
+    </Pie></PieChart>
+  </ResponsiveContainer>
+);
+
+function App(){
+  const[income,setIncome]=useState(600);
+  const[age,setAge]=useState(35);
+  const[price,setPrice]=useState(4500);
+  const[dp,setDp]=useState(500);
+  const[rate,setRate]=useState(1.5);
+  const[years,setYears]=useState(35);
+  const[appr,setAppr]=useState(1.0);
+  const[tab,setTab]=useState("asset");
+  const[scenario,setScenario]=useState("base");
+
+  const r=useMemo(()=>sim(income,age,price,dp,rate,years,appr),[income,age,price,dp,rate,years,appr]);
+  const rOpt=useMemo(()=>sim(income,age,price,dp,rate,years,appr+1),[income,age,price,dp,rate,years,appr]);
+  const rPes=useMemo(()=>sim(income,age,price,dp,rate,years,appr-1.5),[income,age,price,dp,rate,years,appr]);
+
+  const risk=r.ratio<=25?"安全":r.ratio<=35?"注意":"危険";
+  const riskCol=r.ratio<=25?C.tealLight:r.ratio<=35?C.goldLight:r.redLight;
+  const debtToAsset=r.loan/price*100;
+
+  const payBreak=[{name:"元金",value:r.loan,color:C.teal},{name:"利息",value:r.totalInterest,color:C.indigo}];
+  const fundBreak=[{name:"頭金",value:dp,color:C.gold},{name:"借入",value:r.loan,color:C.indigo}];
+
+  const scenarioTL=scenario==="optimistic"?rOpt.tl:scenario==="pessimistic"?rPes.tl:r.tl;
+  const every5=r.tl.filter((_,i)=>i%5===0);
+  const milestones=[10,20,30].map(y=>r.tl[y]).filter(Boolean);
+  const tableData=[5,10,15,20,25,30,35].map(y=>r.tl[y]).filter(Boolean);
+  const mCols=[C.tealLight,C.gold,C.pink];
+  const mIcons=["🏠","📊","🎯"];
+
+  return(
+    <div style={{background:C.bg,minHeight:"100vh",color:C.text1,fontFamily:"'DM Sans','Noto Sans JP',sans-serif"}}>
+      {/* Header */}
+      <div style={{background:C.bgPanel,borderBottom:`1px solid ${C.border}`,padding:"12px 24px",display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10}}>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <div style={{width:34,height:34,borderRadius:8,background:`linear-gradient(135deg,${C.teal},${C.indigo})`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>🏠</div>
+          <div>
+            <div style={{fontSize:15,fontWeight:700,letterSpacing:0.3}}>不動産ライフプランシミュレーター</div>
+            <div style={{fontSize:10,color:C.text3}}>Real Estate Life Plan Simulator — Powered by Power BI</div>
+          </div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <div style={{display:"flex",gap:2,background:C.bgInput,borderRadius:6,padding:2,border:`1px solid ${C.border}`}}>
+            {[{k:"pessimistic",l:"悲観"},{k:"base",l:"基本"},{k:"optimistic",l:"楽観"}].map(s=>(
+              <button key={s.k} onClick={()=>setScenario(s.k)} style={{background:scenario===s.k?C.teal:"transparent",color:scenario===s.k?C.white:C.text3,border:"none",borderRadius:5,padding:"4px 12px",fontSize:11,fontWeight:600}}>{s.l}</button>
+            ))}
+          </div>
+          <div style={{padding:"3px 10px",borderRadius:5,fontSize:10,fontWeight:600,background:`${C.teal}22`,color:C.tealLight,letterSpacing:1,border:`1px solid ${C.teal}44`}}>DEMO</div>
+        </div>
+      </div>
+
+      <div style={{padding:"16px 24px",maxWidth:1440,margin:"0 auto"}}>
+        {/* KPI Row */}
+        <div style={{display:"flex",gap:10,marginBottom:16,flexWrap:"wrap"}}>
+          <KPI icon="💴" label="月々返済額" value={`¥${r.mp.toLocaleString()}`} sub={`年間 ${r.ap.toLocaleString()}万円`} color={C.teal} delay={0}/>
+          <KPI icon="📊" label="返済比率" value={`${r.ratio.toFixed(1)}%`} sub={<span style={{color:riskCol,fontWeight:600}}>判定：{risk}</span>} color={riskCol} delay={0.04}/>
+          <KPI icon="🏘" label="適正価格帯" value={`${fmtS(r.minPrice)}〜${fmtS(r.maxPrice)}`} sub="年収の4〜7倍" color={C.gold} delay={0.08}/>
+          <KPI icon="📈" label="10年後 純資産" value={fmt(r.tl[10]?.equity||0)} trend={r.tl[10]?((r.tl[10].equity-dp)/Math.max(dp,1))*100:0} color={C.indigo} delay={0.12}/>
+          <KPI icon="🎯" label="30年後 純資産" value={fmt(r.tl[30]?.equity||0)} trend={r.tl[30]?((r.tl[30].equity-dp)/Math.max(dp,1))*100:0} color={C.pink} delay={0.16}/>
+          <KPI icon="💰" label="総支払利息" value={fmt(r.totalInterest)} sub={`総返済 ${fmt(r.totalPay)}`} color={C.red} delay={0.2}/>
+        </div>
+
+        {/* Main Grid */}
+        <div style={{display:"grid",gridTemplateColumns:"280px 1fr",gap:16}}>
+          {/* Left */}
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            {/* Inputs */}
+            <div style={{background:C.bgCard,borderRadius:10,padding:"16px 18px",border:`1px solid ${C.border}`,animation:"fadeUp 0.5s ease 0.1s both"}}>
+              <div style={{fontSize:12,fontWeight:700,marginBottom:14,display:"flex",alignItems:"center",gap:6}}>
+                <span style={{fontSize:13}}>⚙️</span> 条件設定
+              </div>
+              <Sld label="年収" value={income} onChange={setIncome} min={200} max={3000} step={50} format={fmt}/>
+              <Sld label="年齢" value={age} onChange={setAge} min={22} max={60} step={1} unit="歳"/>
+              <Sld label="物件価格" value={price} onChange={setPrice} min={1000} max={15000} step={100} format={fmt}/>
+              <Sld label="頭金" value={dp} onChange={setDp} min={0} max={Math.min(price,5000)} step={50} format={fmt}/>
+              <Sld label="金利" value={rate} onChange={setRate} min={0.3} max={5.0} step={0.1} unit="%"/>
+              <Sld label="返済期間" value={years} onChange={setYears} min={10} max={35} step={1} unit="年"/>
+              <Sld label="年間上昇率" value={appr} onChange={setAppr} min={-3} max={5} step={0.5} unit="%"/>
+            </div>
+
+            {/* Gauges */}
+            <div style={{background:C.bgCard,borderRadius:10,padding:"14px 18px",border:`1px solid ${C.border}`,animation:"fadeUp 0.5s ease 0.15s both"}}>
+              <div style={{fontSize:11,fontWeight:700,marginBottom:10,color:C.text2}}>📐 リスクゲージ</div>
+              <div style={{display:"flex",justifyContent:"space-around"}}>
+                <Gauge value={r.ratio} max={50} label="返済比率" color={riskCol}/>
+                <Gauge value={debtToAsset} max={100} label="LTV比率" color={debtToAsset>80?C.redLight:C.tealLight}/>
+              </div>
+            </div>
+
+            {/* Fund Donut */}
+            <div style={{background:C.bgCard,borderRadius:10,padding:"14px 18px",border:`1px solid ${C.border}`,animation:"fadeUp 0.5s ease 0.2s both"}}>
+              <div style={{fontSize:11,fontWeight:700,marginBottom:6,color:C.text2}}>💰 資金構成</div>
+              <div style={{display:"flex",alignItems:"center"}}>
+                <Donut data={fundBreak}/>
+                <div style={{fontSize:11,color:C.text2,flex:1}}>
+                  {fundBreak.map((d,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                    <span><span style={{display:"inline-block",width:7,height:7,borderRadius:"50%",background:d.color,marginRight:5}}/>{d.name}</span>
+                    <span style={{fontWeight:600,color:C.text1}}>{fmt(d.value)}</span>
+                  </div>)}
+                </div>
+              </div>
+            </div>
+
+            {/* Payment Donut */}
+            <div style={{background:C.bgCard,borderRadius:10,padding:"14px 18px",border:`1px solid ${C.border}`,animation:"fadeUp 0.5s ease 0.25s both"}}>
+              <div style={{fontSize:11,fontWeight:700,marginBottom:6,color:C.text2}}>🧾 返済内訳（総額）</div>
+              <div style={{display:"flex",alignItems:"center"}}>
+                <Donut data={payBreak}/>
+                <div style={{fontSize:11,color:C.text2,flex:1}}>
+                  {payBreak.map((d,i)=><div key={i} style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                    <span><span style={{display:"inline-block",width:7,height:7,borderRadius:"50%",background:d.color,marginRight:5}}/>{d.name}</span>
+                    <span style={{fontWeight:600,color:C.text1}}>{fmt(d.value)}</span>
+                  </div>)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right */}
+          <div style={{display:"flex",flexDirection:"column",gap:12}}>
+            {/* Tabs */}
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {[{k:"asset",l:"資産推移",i:"📈"},{k:"bar",l:"年代別比較",i:"📊"},{k:"scenario",l:"シナリオ比較",i:"🔀"},{k:"table",l:"詳細テーブル",i:"📋"}].map(t=>(
+                <button key={t.k} onClick={()=>setTab(t.k)} style={{background:tab===t.k?C.teal:C.bgCard,color:tab===t.k?C.white:C.text3,border:`1px solid ${tab===t.k?C.teal:C.border}`,borderRadius:7,padding:"6px 14px",fontSize:12,fontWeight:600}}>{t.i} {t.l}</button>
+              ))}
+            </div>
+
+            {/* Chart */}
+            <div style={{background:C.bgCard,borderRadius:10,padding:"18px 20px",border:`1px solid ${C.border}`,animation:"fadeUp 0.5s ease 0.15s both"}}>
+              {tab==="asset"&&(<>
+                <div style={{fontSize:13,fontWeight:700,marginBottom:4}}>資産推移シミュレーション</div>
+                <div style={{fontSize:10,color:C.text3,marginBottom:14}}>物件価値・ローン残高・純資産の長期推移</div>
+                <ResponsiveContainer width="100%" height={280}>
+                  <AreaChart data={scenarioTL} margin={{top:5,right:15,left:5,bottom:0}}>
+                    <defs>
+                      <linearGradient id="gP" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.tealLight} stopOpacity={0.25}/><stop offset="95%" stopColor={C.tealLight} stopOpacity={0}/></linearGradient>
+                      <linearGradient id="gE" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.gold} stopOpacity={0.25}/><stop offset="95%" stopColor={C.gold} stopOpacity={0}/></linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke={C.border}/>
+                    <XAxis dataKey="label" tick={{fill:C.text3,fontSize:10}} tickLine={false} axisLine={{stroke:C.border}} interval={4}/>
+                    <YAxis tick={{fill:C.text3,fontSize:10}} tickLine={false} axisLine={false} tickFormatter={fmtS} width={52}/>
+                    <Tooltip content={<TT/>}/>
+                    <Legend wrapperStyle={{fontSize:10,color:C.text2}}/>
+                    <Area type="monotone" dataKey="propertyValue" name="物件価値" stroke={C.tealLight} fill="url(#gP)" strokeWidth={2}/>
+                    <Area type="monotone" dataKey="equity" name="純資産" stroke={C.gold} fill="url(#gE)" strokeWidth={2}/>
+                    <Line type="monotone" dataKey="remainingLoan" name="ローン残高" stroke={C.indigoLight} strokeWidth={2} strokeDasharray="4 4" dot={false}/>
+                  </AreaChart>
+                </ResponsiveContainer>
+              </>)}
+
+              {tab==="bar"&&(<>
+                <div style={{fontSize:13,fontWeight:700,marginBottom:4}}>年代別 資産内訳</div>
+                <div style={{fontSize:10,color:C.text3,marginBottom:14}}>5年ごとの物件価値 vs ローン残高</div>
+                <ResponsiveContainer width="100%" height={280}>
+                  <BarChart data={every5} margin={{top:5,right:15,left:5,bottom:0}}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={C.border}/>
+                    <XAxis dataKey="label" tick={{fill:C.text3,fontSize:10}} tickLine={false} axisLine={{stroke:C.border}}/>
+                    <YAxis tick={{fill:C.text3,fontSize:10}} tickLine={false} axisLine={false} tickFormatter={fmtS} width={52}/>
+                    <Tooltip content={<TT/>}/><Legend wrapperStyle={{fontSize:10}}/>
+                    <Bar dataKey="propertyValue" name="物件価値" fill={C.tealLight} radius={[3,3,0,0]}/>
+                    <Bar dataKey="remainingLoan" name="ローン残高" fill={C.indigoLight} radius={[3,3,0,0]}/>
+                    <Bar dataKey="equity" name="純資産" fill={C.goldLight} radius={[3,3,0,0]}/>
+                  </BarChart>
+                </ResponsiveContainer>
+              </>)}
+
+              {tab==="scenario"&&(<>
+                <div style={{fontSize:13,fontWeight:700,marginBottom:4}}>シナリオ別 純資産推移</div>
+                <div style={{fontSize:10,color:C.text3,marginBottom:14}}>楽観 / 基本 / 悲観ケースの比較</div>
+                <ResponsiveContainer width="100%" height={280}>
+                  <LineChart margin={{top:5,right:15,left:5,bottom:0}}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={C.border}/>
+                    <XAxis dataKey="label" tick={{fill:C.text3,fontSize:10}} tickLine={false} axisLine={{stroke:C.border}} data={r.tl} interval={4} type="category" allowDuplicatedCategory={false}/>
+                    <YAxis tick={{fill:C.text3,fontSize:10}} tickLine={false} axisLine={false} tickFormatter={fmtS} width={52}/>
+                    <Tooltip content={<TT/>}/><Legend wrapperStyle={{fontSize:10}}/>
+                    <Line data={rOpt.tl} dataKey="equity" name="楽観" stroke={C.tealBright} strokeWidth={2} dot={false}/>
+                    <Line data={r.tl} dataKey="equity" name="基本" stroke={C.goldLight} strokeWidth={2} dot={false}/>
+                    <Line data={rPes.tl} dataKey="equity" name="悲観" stroke={C.redLight} strokeWidth={2} dot={false} strokeDasharray="4 4"/>
+                  </LineChart>
+                </ResponsiveContainer>
+              </>)}
+
+              {tab==="table"&&(<>
+                <div style={{fontSize:13,fontWeight:700,marginBottom:12}}>📋 詳細データテーブル</div>
+                <div style={{overflowX:"auto"}}>
+                  <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+                    <thead><tr style={{borderBottom:`2px solid ${C.border}`}}>
+                      {["年齢","物件価値","ローン残高","純資産","LTV比率"].map(h=><th key={h} style={{padding:"8px 10px",textAlign:"right",color:C.text3,fontWeight:600,fontSize:10}}>{h}</th>)}
+                    </tr></thead>
+                    <tbody>{tableData.map((d,i)=><tr key={i} style={{borderBottom:`1px solid ${C.border}40`}}>
+                      <td style={{padding:"7px 10px",textAlign:"right",color:C.gold,fontWeight:600}}>{d.age}歳</td>
+                      <td style={{padding:"7px 10px",textAlign:"right",color:C.text1}}>{fmt(d.propertyValue)}</td>
+                      <td style={{padding:"7px 10px",textAlign:"right",color:C.indigoLight}}>{fmt(d.remainingLoan)}</td>
+                      <td style={{padding:"7px 10px",textAlign:"right",color:d.equity>=0?C.tealLight:C.redLight,fontWeight:600}}>{fmt(d.equity)}</td>
+                      <td style={{padding:"7px 10px",textAlign:"right"}}><span style={{padding:"2px 8px",borderRadius:4,fontSize:10,fontWeight:600,background:(d.remainingLoan/d.propertyValue*100)>80?`${C.red}22`:`${C.teal}22`,color:(d.remainingLoan/d.propertyValue*100)>80?C.redLight:C.tealLight}}>{(d.remainingLoan/d.propertyValue*100).toFixed(1)}%</span></td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              </>)}
+            </div>
+
+            {/* Milestone Cards */}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12}}>
+              {milestones.map((d,i)=>{
+                const yr=[10,20,30][i];
+                const mPie=[{name:"純",value:Math.max(0,d.equity),color:mCols[i]},{name:"残",value:d.remainingLoan,color:C.border}];
+                return(
+                  <div key={i} style={{background:C.bgCard,borderRadius:10,padding:"16px 18px",border:`1px solid ${C.border}`,position:"relative",overflow:"hidden",animation:`fadeUp 0.4s ease ${0.25+i*0.08}s both`}}>
+                    <div style={{position:"absolute",top:0,left:0,right:0,height:3,background:mCols[i]}}/>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                      <span style={{fontSize:14,fontWeight:700,color:mCols[i]}}>{mIcons[i]} {yr}年後</span>
+                      <span style={{fontSize:10,color:C.text3}}>{d.age}歳</span>
+                    </div>
+                    <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:8}}>
+                      <ResponsiveContainer width={56} height={56}>
+                        <PieChart><Pie data={mPie} dataKey="value" cx="50%" cy="50%" innerRadius={17} outerRadius={25} strokeWidth={0} startAngle={90} endAngle={-270}>
+                          {mPie.map((dd,j)=><Cell key={j} fill={dd.color}/>)}
+                        </Pie></PieChart>
+                      </ResponsiveContainer>
+                      <div>
+                        <div style={{fontSize:10,color:C.text3}}>純資産</div>
+                        <div style={{fontSize:18,fontWeight:700,color:mCols[i]}}>{fmt(d.equity)}</div>
+                      </div>
+                    </div>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:C.text3,borderTop:`1px solid ${C.border}40`,paddingTop:8}}>
+                      <span>物件 {fmtS(d.propertyValue)}</span>
+                      <span>残債 {fmtS(d.remainingLoan)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Price Position Bar */}
+            <div style={{background:C.bgCard,borderRadius:10,padding:"14px 18px",border:`1px solid ${C.border}`,animation:"fadeUp 0.5s ease 0.3s both"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                <span style={{fontSize:11,fontWeight:700,color:C.text2}}>🏷️ 物件価格ポジション</span>
+                <span style={{fontSize:10,color:price>r.maxPrice?C.redLight:C.tealLight,fontWeight:600}}>
+                  {price>r.maxPrice?"⚠️ 適正レンジ超過":price<r.minPrice?"💡 余裕あり":"✅ 適正レンジ内"}
+                </span>
+              </div>
+              <div style={{position:"relative",height:18,background:C.bgInput,borderRadius:9,overflow:"hidden",border:`1px solid ${C.border}`}}>
+                <div style={{position:"absolute",left:`${Math.max(0,(r.minPrice/15000)*100)}%`,width:`${Math.max(0,((r.maxPrice-r.minPrice)/15000)*100)}%`,height:"100%",background:`linear-gradient(90deg,${C.teal}44,${C.tealLight}44)`,borderRadius:9}}/>
+                <div style={{position:"absolute",left:`${Math.min(98,Math.max(2,(price/15000)*100))}%`,top:1,width:16,height:16,borderRadius:"50%",transform:"translateX(-8px)",background:price>r.maxPrice?C.red:C.gold,border:`2px solid ${C.bgCard}`,boxShadow:`0 0 8px ${price>r.maxPrice?C.red:C.gold}66`}}/>
+              </div>
+              <div style={{display:"flex",justifyContent:"space-between",marginTop:6,fontSize:10,color:C.text3}}>
+                <span>0</span>
+                <span style={{color:C.tealLight}}>{fmtS(r.minPrice)}</span>
+                <span style={{color:C.gold,fontWeight:600}}>{fmt(price)}（現在）</span>
+                <span style={{color:C.tealLight}}>{fmtS(r.maxPrice)}</span>
+                <span>1.5億</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.render(<App/>,document.getElementById("root"));
+</script>
+</body>
+</html>
